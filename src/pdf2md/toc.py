@@ -196,8 +196,36 @@ def _norm(text: str) -> str:
 # ---------------------------------------------------------------------------
 # Capítulo que começa no meio da página
 # ---------------------------------------------------------------------------
-_HEADER_BAND = 0.10  # cabeçalho e rodapé: 10% da altura da página cada
-_CUT_SLACK = 2.0     # pt
+_MARGIN_BAND = 0.12  # cabeçalho e rodapé corridos ficam nos 12% de cima ou de baixo
+_MARGIN_WINDOW = 5   # páginas vizinhas (de cada lado) comparadas
+_CUT_SLACK = 2.0     # pt de folga ao comparar alturas
+
+
+def _block_key(b) -> tuple:
+    """Identidade de um bloco: texto com os números trocados (página, versão),
+    ou "imagem", e a posição."""
+    label = "img" if b[6] == 1 else re.sub(r"\d+", "#", " ".join(b[4].split()))
+    return label, round(b[0]), round(b[1]), round(b[3])
+
+
+def _body_blocks(doc: pymupdf.Document, page_idx: int) -> list:
+    """Blocos do corpo da página (texto ou imagem), abaixo do cabeçalho e acima
+    do rodapé corridos. Esses são os blocos das margens que se repetem, iguais e
+    na mesma posição, em duas ou mais páginas vizinhas; o corpo pode começar logo
+    abaixo deles, então uma faixa fixa não serve."""
+    page = doc[page_idx]
+    height = page.rect.height
+    top, bottom = _MARGIN_BAND * height, (1 - _MARGIN_BAND) * height
+    seen: Counter = Counter()
+    for i in range(max(0, page_idx - _MARGIN_WINDOW), min(len(doc), page_idx + _MARGIN_WINDOW + 1)):
+        if doc[i].rotation == page.rotation and doc[i].rect.height == height:
+            seen.update({_block_key(b) for b in doc[i].get_text("blocks")
+                         if b[3] <= top or b[1] >= bottom})
+    running = [k for k, n in seen.items() if n >= 2]
+    header_end = max((k[3] for k in running if k[2] < height / 2), default=0)
+    footer_start = min((k[2] for k in running if k[2] >= height / 2), default=height)
+    return [b for b in page.get_text("blocks")
+            if (b[6] == 1 or b[4].strip()) and b[1] >= header_end and b[3] <= footer_start]
 
 
 def locate_start(doc: pymupdf.Document, page_idx: int, y: float | None,
@@ -218,13 +246,10 @@ def locate_start(doc: pymupdf.Document, page_idx: int, y: float | None,
         if not hits:
             return page_idx, None
         y = min(r.y0 for r in hits)
-    height = page.rect.height
-    header_end, footer_start = _HEADER_BAND * height, (1 - _HEADER_BAND) * height
-    body = [b for b in page.get_text("blocks")
-            if header_end < b[1] < footer_start and (b[6] == 1 or b[4].strip())]
+    body = _body_blocks(doc, page_idx)
     if page_idx + 1 < len(doc) and body and not any(b[1] >= y - _CUT_SLACK for b in body):
         return page_idx + 1, None
-    if y <= header_end or not any(b[3] <= y + _CUT_SLACK for b in body):
+    if not any(b[3] <= y + _CUT_SLACK for b in body):
         return page_idx, None
     return page_idx, y
 

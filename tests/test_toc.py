@@ -80,3 +80,21 @@ def test_locate_start():
     assert locate_start(doc, 0, 520.0, "3 Pin Definitions") == (1, None)
     doc.new_page(width=842, height=595).set_rotation(90)
     assert locate_start(doc, 2, 300.0, "4 Girada") == (2, None)
+
+
+def test_capitulo_logo_abaixo_do_cabecalho():
+    """sht3x pág. 6: o fim do capítulo 1 começa logo abaixo do cabeçalho corrido,
+    dentro dos 10% de cima da página, e o capítulo 2 começa no meio dela."""
+    from pdf2md.toc import locate_start
+    doc = pymupdf.open()
+    for n in range(1, 4):
+        page = doc.new_page(width=595, height=842)
+        page.insert_text((57, 55), "Datasheet SHT3x-DIS", fontsize=10)
+        page.insert_text((57, 798), f"Version 7 {n}/22", fontsize=9)
+        page.insert_text((57, 75 + n), f"Texto da pagina {n}.", fontsize=11)
+    doc[1].insert_text((57, 190), "2 Specifications", fontsize=14)
+    doc[1].insert_text((57, 230), "2.1 Electrical Specifications", fontsize=11)
+    pg, y = locate_start(doc, 1, None, "2 Specifications")
+    assert pg == 1 and y is not None and 170 < y < 190
+    # título logo abaixo do cabeçalho: começa no topo, sem corte
+    assert locate_start(doc, 2, None, "Texto da pagina 3.") == (2, None)
