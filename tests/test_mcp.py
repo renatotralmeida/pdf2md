@@ -104,3 +104,19 @@ def test_split_markdown_nao_apaga_o_original(tmp_path):
     assert not err and result["ok"]
     assert md.exists()
     assert len(result["markdown_files"]) == 3   # índice + 2 capítulos
+
+
+def test_saida_padrao_na_pasta_de_cada_pdf(make_pdf, tmp_path):
+    """Sem output_dir, cada PDF de uma pasta com subpastas tem a saída ao lado dele."""
+    for sub in ("a", "b/c"):
+        (tmp_path / sub).mkdir(parents=True)
+        make_pdf(["texto"], name=f"{sub}/doc_{sub[0]}.pdf")
+    manager = JobManager(FakeConverter)
+    server = make_server(manager)
+    job_id = structured(call(server, "start_conversion", pdf_path=str(tmp_path))[1])["job_id"]
+    assert manager.wait(manager.get(job_id), 30)
+    status = structured(call(server, "get_conversion_status", job_id=job_id)[1])
+    assert status["status"] == "done", status
+    assert sorted(status["markdown_files"]) == sorted(
+        [str((tmp_path / "a" / "doc_a_final.md").resolve()),
+         str((tmp_path / "b" / "c" / "doc_b_final.md").resolve())])
