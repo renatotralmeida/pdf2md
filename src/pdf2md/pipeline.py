@@ -11,7 +11,7 @@ from pathlib import Path
 import pymupdf
 
 from . import __version__
-from .convert import DoclingConverter, block_to_markdown
+from .convert import DoclingConverter, block_to_markdown, crop_to_section
 from .figures import FigureStore
 from .index import IndexEntry, write_summary
 from .markdown import cut_at_next_section, frontmatter, merge_blocks, read_frontmatter
@@ -55,7 +55,9 @@ def _plan_sections(pdf: pymupdf.Document, pdf_path: Path, opts: Options,
     _validate_chapters(toc, opts.expected_chapters)
     sections = plan_chapters(toc, stem, window)
     for s in sections:
-        logger.info("  Seção %s: págs %d-%d", s.stem, s.start + 1, s.end + 1)
+        cuts = "".join([f", começa na altura {s.start_y:.0f} pt" if s.start_y else "",
+                        f", termina na altura {s.end_y:.0f} pt" if s.end_y else ""])
+        logger.info("  Seção %s: págs %d-%d%s", s.stem, s.start + 1, s.end + 1, cuts)
     _write_index(pdf_path.parent / f"{stem}_ch00_summary.md", sections)
     return sections
 
@@ -101,6 +103,8 @@ def _convert_section(pdf: pymupdf.Document, pdf_path: Path, pdf_hash: str, secti
     for i, (start, end) in enumerate(blocks, 1):
         try:
             ddoc = converter.convert(pdf_path, start, end)
+            crop_to_section(ddoc, section.start, section.start_y if start == section.start else None,
+                            section.end, section.end_y if end == section.end else None)
             parts.append(block_to_markdown(ddoc, pdf, store))
             logger.info("  Bloco %d/%d (págs %d-%d) convertido.", i, len(blocks), start + 1, end + 1)
         except Exception as exc:  # um bloco com erro não derruba o PDF inteiro
@@ -122,6 +126,7 @@ def _convert_section(pdf: pymupdf.Document, pdf_path: Path, pdf_hash: str, secti
 def _cache_key(pdf_hash: str, section: Section, max_pages: int) -> str:
     raw = "|".join([pdf_hash, str(section.start), str(section.end), str(max_pages),
                     section.title or "", section.next_title or "",
+                    str(section.start_y), str(section.end_y),
                     __version__, version("docling")])
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 

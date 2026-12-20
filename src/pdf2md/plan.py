@@ -30,6 +30,10 @@ class Section:
     next_title: str | None = None   # título da seção seguinte (corte de sobreposição)
     subjects: list[str] = field(default_factory=list)  # coluna "Assunto Principal"
     kind: str = "chapter"           # "single" | "front" | "chapter" | "appendix"
+    # Corte dentro da página (pt, a partir do topo): na página ``start`` fica só o
+    # que está abaixo de ``start_y``; na página ``end``, só o que está acima de ``end_y``.
+    start_y: float | None = None
+    end_y: float | None = None
 
 
 def parse_range(text: str, name: str) -> tuple[int, int]:
@@ -64,6 +68,8 @@ def plan_chapters(toc: Toc, stem: str, window: tuple[int, int]) -> list[Section]
     - Um capítulo que começa antes da janela entra recortado no seu início.
     - Com Part 'Appendix' dentro da janela, o último capítulo termina antes
       dela e o apêndice vira ``<stem>_appendix``.
+    - Um capítulo que começa no meio da página divide essa página com a seção
+      anterior, cortada na altura do título.
     """
     w_start, w_end = window
     appendix_page = toc.appendix_page
@@ -83,21 +89,34 @@ def plan_chapters(toc: Toc, stem: str, window: tuple[int, int]) -> list[Section]
             continue  # termina antes da janela
         selected.append(ch)
 
+    def starts_inside(ch) -> float | None:
+        """Altura do corte, se o capítulo começa no meio de uma página da janela."""
+        return ch.y if ch.page >= w_start else None
+
     sections: list[Section] = []
-    first_start = max(selected[0].page, w_start) if selected else content_end + 1
-    if first_start > w_start:
-        sections.append(Section(stem=f"{stem}_front", start=w_start, end=first_start - 1,
+    first = selected[0] if selected else None
+    if first and first.page >= w_start and (first.page > w_start or starts_inside(first)):
+        cut = starts_inside(first)
+        sections.append(Section(stem=f"{stem}_front", start=w_start,
+                                end=first.page if cut else first.page - 1, end_y=cut,
+                                title=FRONT_TITLE, kind="front"))
+    elif not selected and content_end >= w_start:
+        sections.append(Section(stem=f"{stem}_front", start=w_start, end=content_end,
                                 title=FRONT_TITLE, kind="front"))
 
     for idx, ch in enumerate(selected):
         start = max(ch.page, w_start)
+        end_y = None
         if idx + 1 < len(selected):
-            end = selected[idx + 1].page - 1
+            nxt = selected[idx + 1]
+            end_y = starts_inside(nxt)
+            end = nxt.page if end_y else nxt.page - 1
         else:
             end = content_end
-        end = max(start, end)  # dois capítulos na mesma página: sobreposição de 1 página
+        end = max(start, end)  # sem a altura do título: sobreposição de 1 página
         sections.append(Section(stem=f"{stem}_ch{idx + 1:02d}", start=start, end=end,
-                                title=ch.title, subjects=toc.subsections(ch.num)))
+                                title=ch.title, subjects=toc.subsections(ch.num),
+                                start_y=starts_inside(ch), end_y=end_y))
 
     if appendix_page is not None:
         sections.append(Section(stem=f"{stem}_appendix", start=appendix_page, end=w_end,

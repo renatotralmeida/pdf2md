@@ -92,3 +92,27 @@ def test_blocos_estendem_quando_tabela_continua(make_pdf):
 def test_table_continues():
     assert table_continues("x\nContinued on next page", "Continued from previous page")
     assert not table_continues("x\nContinued on next page", "nova página")
+
+
+def test_capitulo_no_meio_da_pagina_divide_a_pagina():
+    toc = make_toc([2, 5])
+    toc.entries[1].y = 400.0           # cap. 2 começa no meio da pág 5
+    secs = plan_chapters(toc, "m", (0, 9))
+    ch1, ch2 = secs[1], secs[2]
+    assert (ch1.start, ch1.end, ch1.start_y, ch1.end_y) == (2, 5, None, 400.0)
+    assert (ch2.start, ch2.end, ch2.start_y, ch2.end_y) == (5, 9, 400.0, None)
+
+
+def test_primeiro_capitulo_no_meio_da_pagina_divide_com_pre_capitulo():
+    toc = make_toc([2, 5])
+    toc.entries[0].y = 300.0
+    front, ch1 = plan_chapters(toc, "m", (0, 9))[:2]
+    assert (front.start, front.end, front.end_y) == (0, 2, 300.0)
+    assert (ch1.start, ch1.start_y) == (2, 300.0)
+
+
+def test_capitulo_no_inicio_do_recorte_nao_corta_a_pagina():
+    toc = make_toc([2, 5])
+    toc.entries[0].y = 300.0
+    secs = plan_chapters(toc, "m", (3, 9))   # cap. 1 começa antes do recorte
+    assert secs[0].stem == "m_ch01" and secs[0].start_y is None

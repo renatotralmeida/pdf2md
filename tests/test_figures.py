@@ -90,3 +90,66 @@ def test_clear_stale_remove_so_figuras_da_secao(tmp_path):
     (d / "outro.txt").write_text("manter")
     FigureStore(d, "m").clear_stale()
     assert [p.name for p in d.iterdir()] == ["outro.txt"]
+
+
+def test_crop_to_section_remove_o_que_e_da_secao_vizinha():
+    from pdf2md.convert import crop_to_section
+    ddoc = DoclingDocument(name="t")
+    for n in (1, 2):
+        ddoc.add_page(page_no=n, size=Size(width=595, height=842))
+
+    def text(t, page_no, top):
+        ddoc.add_text(label=DocItemLabel.TEXT, text=t, prov=ProvenanceItem(
+            page_no=page_no, charspan=(0, len(t)),
+            bbox=BoundingBox(l=50, t=top, r=500, b=top + 10, coord_origin=CoordOrigin.TOPLEFT)))
+
+    text("anterior", 1, 100)
+    text("titulo", 1, 400)
+    text("meio", 2, 100)
+    text("proximo", 2, 500)
+    crop_to_section(ddoc, 0, 400.0, 1, 500.0)
+    assert [t.text for t in ddoc.texts] == ["titulo", "meio"]
+
+
+def test_crop_to_section_segue_a_ordem_de_leitura_em_duas_colunas():
+    from pdf2md.convert import crop_to_section
+
+    def build():
+        ddoc = DoclingDocument(name="t")
+        ddoc.add_page(page_no=1, size=Size(width=595, height=842))
+        for t, top, left in [("esq-antes", 100, 50), ("titulo", 600, 50), ("depois", 650, 50),
+                             ("dir", 100, 320), ("dir2", 650, 320)]:   # coluna da direita, lida depois
+            ddoc.add_text(label=DocItemLabel.TEXT, text=t, prov=ProvenanceItem(
+                page_no=1, charspan=(0, len(t)),
+                bbox=BoundingBox(l=left, t=top, r=left + 200, b=top + 10, coord_origin=CoordOrigin.TOPLEFT)))
+        return ddoc
+
+    nxt = build()
+    crop_to_section(nxt, 0, 598.0, 0, None)
+    assert [t.text for t in nxt.texts] == ["titulo", "depois", "dir", "dir2"]
+    prev = build()
+    crop_to_section(prev, 0, None, 0, 598.0)
+    assert [t.text for t in prev.texts] == ["esq-antes"]
+
+
+def test_crop_to_section_quadro_ao_lado_fica_na_secao_anterior():
+    from pdf2md.convert import crop_to_section
+
+    def build():
+        ddoc = DoclingDocument(name="t")
+        ddoc.add_page(page_no=1, size=Size(width=595, height=842))
+        # coluna da esquerda: fim da seção 8, título da 9 e texto da 9 em largura total;
+        # a tabela da seção 8 fica na coluna da direita, acima do título da 9
+        for t, top, left, right in [("fim8", 100, 50, 280), ("titulo9", 300, 50, 280),
+                                    ("texto9", 330, 50, 540), ("tabela8", 100, 320, 540)]:
+            ddoc.add_text(label=DocItemLabel.TEXT, text=t, prov=ProvenanceItem(
+                page_no=1, charspan=(0, len(t)),
+                bbox=BoundingBox(l=left, t=top, r=right, b=top + 10, coord_origin=CoordOrigin.TOPLEFT)))
+        return ddoc
+
+    nxt = build()
+    crop_to_section(nxt, 0, 300.0, 0, None)
+    assert [t.text for t in nxt.texts] == ["titulo9", "texto9"]
+    prev = build()
+    crop_to_section(prev, 0, None, 0, 300.0)
+    assert [t.text for t in prev.texts] == ["fim8", "tabela8"]

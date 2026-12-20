@@ -59,3 +59,24 @@ def test_toc_subsections_so_nivel_2():
     toc = Toc([TocEntry("1", "1 A", 0), TocEntry("1.1", "1.1 B", 0), TocEntry("1.1.1", "1.1.1 C", 0),
                TocEntry("10.1", "10.1 D", 5)])
     assert toc.subsections("1") == ["1.1 B"]
+
+
+def test_locate_start():
+    from pdf2md.toc import locate_start
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    page.insert_text((72, 200), "Final do capitulo anterior.", fontsize=11)
+    page.insert_text((72, 400), "2 Block Diagram", fontsize=14)
+    page.insert_text((72, 500), "Texto do capitulo 2.", fontsize=11)
+    pg, y = locate_start(doc, 0, None, "2 Block Diagram")
+    assert pg == 0 and 380 < y < 400
+    assert locate_start(doc, 0, 385.0, "2 Block Diagram") == (0, 385.0)   # altura do bookmark
+    top = doc.new_page(width=595, height=842)
+    top.insert_text((72, 150), "3 Pin Definitions", fontsize=14)
+    top.insert_text((72, 300), "Texto do capitulo.", fontsize=11)
+    assert locate_start(doc, 1, None, "3 Pin Definitions") == (1, None)    # começa no topo
+    assert locate_start(doc, 1, None, "9 Inexistente") == (1, None)
+    # bookmark apontando para o fim do texto da página anterior
+    assert locate_start(doc, 0, 520.0, "3 Pin Definitions") == (1, None)
+    doc.new_page(width=842, height=595).set_rotation(90)
+    assert locate_start(doc, 2, 300.0, "4 Girada") == (2, None)

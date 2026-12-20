@@ -25,6 +25,7 @@ class TocEntry:
     num: str    # "1", "1.2", "3.4.1"
     title: str  # título com o número: "1 Module Overview"
     page: int   # índice 0-based da página no PDF original
+    y: float | None = None  # começa no meio da página: altura do título (pt, a partir do topo)
 
     @property
     def level(self) -> int:
@@ -54,12 +55,20 @@ def is_chapter(num: str) -> bool:
 # Tier 1: bookmarks
 # ---------------------------------------------------------------------------
 def from_bookmarks(doc: pymupdf.Document) -> Toc | None:
-    bookmarks = doc.get_toc()  # [[nível, título, página 1-based], ...]
+    # [[nível, título, página 1-based, destino], ...]
+    bookmarks = [b[:3] for b in doc.get_toc(simple=False)]
+    destinations = [b[3] for b in doc.get_toc(simple=False)]
     entries = []
-    for _level, raw, page in bookmarks:
+    for (_level, raw, page), dest in zip(bookmarks, destinations):
         m = NUMBERED_TITLE_RE.match(raw.strip())
-        if m and page >= 1:
-            entries.append(TocEntry(m["num"], f"{m['num']} {m['title'].strip()}", page - 1))
+        if m and 1 <= page <= len(doc):
+            entry = TocEntry(m["num"], f"{m['num']} {m['title'].strip()}", page - 1)
+            if is_chapter(entry.num):
+                point = dest.get("to") if isinstance(dest, dict) else None
+                # o destino do bookmark vem com origem embaixo; converte para origem no topo
+                y = doc[page - 1].rect.height - point.y if point is not None else None
+                entry.page, entry.y = locate_start(doc, page - 1, y, entry.title)
+            entries.append(entry)
     if not entries:
         return None
     toc = Toc(entries)
@@ -140,9 +149,27 @@ def from_text(doc: pymupdf.Document, toc_start: int, toc_end: int) -> Toc | None
     entries = [TocEntry(num, f"{num} {title}", printed - 1 + offset)
                for num, title, printed in raw if 0 <= printed - 1 + offset < len(doc)]
     entries.sort(key=lambda e: e.page)
+    entries = _drop_out_of_sequence(entries)
+    for e in entries:
+        if is_chapter(e.num):
+            e.page, e.y = locate_start(doc, e.page, None, e.title)
     logger.info("Sumário extraído das páginas %d-%d: %d entrada(s), deslocamento de página %+d.",
                 toc_start, toc_end, len(entries), offset)
     return Toc(entries) if entries else None
+
+
+def _drop_out_of_sequence(entries: list[TocEntry]) -> list[TocEntry]:
+    """Descarta "capítulos" fora da sequência (ex.: 1, 50, 2, 3 -> 1, 2, 3), que
+    vêm de linhas parecidas com o sumário, como listas de tabelas."""
+    kept, last = [], 0
+    for e in entries:
+        if is_chapter(e.num):
+            if not last < int(e.num) <= last + 3:
+                logger.debug("Entrada fora da sequência descartada: %s (pág %d)", e.title, e.page + 1)
+                continue
+            last = int(e.num)
+        kept.append(e)
+    return kept
 
 
 def _page_offset(doc: pymupdf.Document, raw: list[tuple[str, str, int]], skip: range) -> int:
@@ -167,15 +194,78 @@ def _norm(text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Capítulo que começa no meio da página
+# ---------------------------------------------------------------------------
+_HEADER_BAND = 0.10  # cabeçalho e rodapé: 10% da altura da página cada
+_CUT_SLACK = 2.0     # pt
+
+
+def locate_start(doc: pymupdf.Document, page_idx: int, y: float | None,
+                 title: str) -> tuple[int, float | None]:
+    """Onde o capítulo começa: (página, altura do título a partir do topo, ou
+    None se ele começa no topo da página).
+
+    ``y`` vem do bookmark; sem ele, procura o título na página (com e sem o
+    número do capítulo). Alguns PDFs apontam o bookmark para o fim do texto da
+    página anterior: sem nada do corpo abaixo da altura, o capítulo começa no
+    topo da página seguinte. Páginas giradas não são cortadas."""
+    page = doc[page_idx]
+    if page.rotation:
+        return page_idx, None
+    if y is None:
+        bare = title.split(" ", 1)[-1]
+        hits = page.search_for(title) or page.search_for(bare)
+        if not hits:
+            return page_idx, None
+        y = min(r.y0 for r in hits)
+    height = page.rect.height
+    header_end, footer_start = _HEADER_BAND * height, (1 - _HEADER_BAND) * height
+    body = [b for b in page.get_text("blocks")
+            if header_end < b[1] < footer_start and (b[6] == 1 or b[4].strip())]
+    if page_idx + 1 < len(doc) and body and not any(b[1] >= y - _CUT_SLACK for b in body):
+        return page_idx + 1, None
+    if y <= header_end or not any(b[3] <= y + _CUT_SLACK for b in body):
+        return page_idx, None
+    return page_idx, y
+
+
+# ---------------------------------------------------------------------------
+def find_toc_pages(doc: pymupdf.Document, max_scan: int = 30) -> tuple[int, int] | None:
+    """Procura o sumário impresso nas primeiras páginas: o primeiro trecho de
+    páginas seguidas com 5+ linhas no formato "número, título, página". O trecho
+    termina antes de uma página onde a numeração dos capítulos recomeça (lista
+    de figuras ou de tabelas). Devolve páginas 1-based."""
+    run: list[int] = []
+    last_chapter = 0
+    for i in range(min(max_scan, len(doc))):
+        entries = parse_toc_lines(doc[i].get_text().splitlines())
+        if len(entries) < 5:
+            if run:
+                break
+            continue
+        chapters = [int(num) for num, _, _ in entries if is_chapter(num)]
+        if run and chapters and chapters[0] < last_chapter:
+            break
+        run.append(i)
+        last_chapter = max(chapters, default=last_chapter)
+    return (run[0] + 1, run[-1] + 1) if run else None
+
+
 def extract_toc(doc: pymupdf.Document, toc_crop: tuple[int, int] | None) -> Toc | None:
-    """Tier 1 (bookmarks) e, se ausentes, Tier 2 (texto de ``--toc-crop``)."""
+    """Tier 1 (bookmarks) e, se ausentes, Tier 2 (sumário impresso, nas páginas
+    de ``--toc-crop`` ou encontrado automaticamente)."""
     toc = from_bookmarks(doc)
     if toc:
         if toc_crop:
             logger.info("--toc-crop ignorado: o PDF tem bookmarks.")
         return toc
     if not toc_crop:
-        logger.warning("PDF sem bookmarks e --toc-crop não fornecido: não há como extrair o sumário.")
-        return None
-    logger.info("Sem bookmarks: usando parser textual em --toc-crop %d-%d.", *toc_crop)
+        toc_crop = find_toc_pages(doc)
+        if not toc_crop:
+            logger.warning("PDF sem bookmarks e sem sumário impresso reconhecível nas primeiras "
+                           "páginas: use --toc-crop para indicar as páginas do sumário.")
+            return None
+        logger.info("Sem bookmarks: sumário impresso encontrado nas páginas %d-%d.", *toc_crop)
+    else:
+        logger.info("Sem bookmarks: usando parser textual em --toc-crop %d-%d.", *toc_crop)
     return from_text(doc, *toc_crop)
