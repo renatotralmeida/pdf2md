@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  tests:
+    name: Testes (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - run: uv sync --python 3.12 --extra dev
+      - run: uv run pytest -q
+
+  install:
+    name: Instalação + MCP real (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: install.sh
+        if: runner.os == 'Linux'
+        run: |
+          bash install.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: install.ps1
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./install.ps1
+          "$HOME\.local\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Conversão de um PDF pelo protocolo MCP
+        run: uv run --no-project --python 3.12 --with mcp==2.4.0 python tests/smoke_mcp.py

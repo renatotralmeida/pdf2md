@@ -15,6 +15,9 @@ dependencies = [
     "pillow==13.0.0",
     "psutil==7.2.2",
     "mcp==2.4.0",
+    # versões escolhidas pelo Docling; listadas aqui só para o Linux usar a build só para CPU
+    "torch",
+    "torchvision",
 ]
 
 [project.optional-dependencies]
@@ -32,3 +35,14 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 filterwarnings = ["ignore::DeprecationWarning", "ignore::FutureWarning"]
+
+# No Linux, o PyTorch padrão traz vários GB de bibliotecas CUDA. Com o uv, o pdf2md
+# usa a build só para CPU (no Windows, a do PyPI já é só para CPU).
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
