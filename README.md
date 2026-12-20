@@ -86,3 +86,7 @@ Detecta os capítulos pelos títulos numerados (`# 1 Título`), copia as imagens
 ```
 
 Os testes usam PDFs sintéticos e um conversor falso, então rodam em segundos e não precisam dos modelos do Docling.
+
+## Licença
+
+GNU Affero General Public License v3.0 (AGPL-3.0). Veja [LICENSE](LICENSE). A licença acompanha a do PyMuPDF, uma das dependências.

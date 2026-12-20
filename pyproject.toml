@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "pdf2md"
 version = "1.0.0"
 description = "Converte PDF em Markdown com capítulos, índice e figuras extraídas"
 requires-python = ">=3.12"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 dependencies = [
     "docling==2.159.1",
     "pymupdf==2.3",
