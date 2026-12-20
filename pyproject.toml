@@ -14,6 +14,7 @@ dependencies = [
     "pymupdf==2.3",
     "pillow==13.0.0",
     "psutil==7.2.2",
+    "mcp==2.4.0",
 ]
 
 [project.optional-dependencies]
@@ -22,6 +23,8 @@ dev = ["pytest==9.2.0"]
 [project.scripts]
 pdf2md = "pdf2md.cli:main"
 pdf2md-split-md = "pdf2md.split_md:main"
+pdf2md-mcp = "pdf2md.mcp_server:main"
+pdf2md-models = "pdf2md.models:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

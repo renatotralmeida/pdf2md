@@ -63,6 +63,9 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     setup_logging(args.log_level)
 
+    from .models import enable_offline_if_ready
+    if enable_offline_if_ready():
+        logger.debug("Modelos do Docling no disco: modo offline ligado.")
     from .convert import DoclingConverter
     from .pipeline import Options, process_pdf
 

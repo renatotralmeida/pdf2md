@@ -134,7 +134,8 @@ def chunk_stem(chunk: Chunk, out_stem: str, chapter_idx: int) -> str:
 
 
 def process(input_md: Path, img_dir: Path | None, output_dir: Path | None,
-            force: bool, keep_source: bool) -> int:
+            force: bool, keep_source: bool, written: list[Path] | None = None) -> int:
+    """Divide o .md; ``written``, se dado, recebe os arquivos gerados."""
     if not input_md.is_file():
         logger.error("Arquivo MD não encontrado: %s", input_md)
         return 1
@@ -182,6 +183,8 @@ def process(input_md: Path, img_dir: Path | None, output_dir: Path | None,
         text, n_imgs = copy_images(c.body, img_dir, output_dir / f"{stem}_img", stem)
         out = output_dir / f"{stem}_final.md"
         out.write_text(frontmatter(source, c.title) + text + "\n", encoding="utf-8")
+        if written is not None:
+            written.append(out)
         logger.info("  → %s (%d imagem(ns))", out.name, n_imgs)
         total_imgs += n_imgs
         if c.kind != "front":
@@ -190,6 +193,8 @@ def process(input_md: Path, img_dir: Path | None, output_dir: Path | None,
                                   c.title, c.subjects, out.name))
     summary = output_dir / f"{out_stem}_ch00_summary.md"
     write_summary(summary, entries)
+    if written is not None:
+        written.insert(0, summary)
     logger.info("Sumário → %s; %d imagem(ns) distribuída(s).", summary.name, total_imgs)
 
     if not keep_source:
