@@ -30,21 +30,31 @@ def find_pdfs(root: Path) -> list[Path]:
     return sorted(p for p in root.rglob("*") if p.is_file() and p.suffix.lower() == ".pdf")
 
 
+def output_dir_for(pdf: Path, root: Path, output_dir: str | None) -> Path | None:
+    """Pasta de saída de um PDF: ``output_dir`` + a subpasta dele dentro de ``root``."""
+    if not output_dir:
+        return None
+    base = Path(output_dir)
+    return base / pdf.parent.relative_to(root) if root.is_dir() else base
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="pdf2md", description="Converte PDF em Markdown com "
                                 "capítulos, índice e figuras extraídas.")
     p.add_argument("root_dir", help="Pasta (busca .pdf recursivamente) ou um arquivo .pdf")
     p.add_argument("--force", action="store_true",
                    help="Reconverte mesmo que a saída esteja atualizada")
-    p.add_argument("--max-pages", type=int, default=5,
-                   help="Páginas por bloco enviado ao Docling (padrão: 5)")
+    p.add_argument("--max-pages", type=int, default=None,
+                   help="Páginas por bloco enviado ao Docling (padrão: escolhido pela memória livre)")
     p.add_argument("--split-level", default="none", choices=["none", "chapter"],
                    help="none: um .md por PDF; chapter: um .md por capítulo + índice")
-    p.add_argument("--toc-crop", help="Páginas do sumário impresso (INÍCIO-FIM); só usado "
-                   "quando o PDF não tem bookmarks")
+    p.add_argument("--toc-crop", help="Páginas do sumário impresso (INÍCIO-FIM), para PDFs sem "
+                   "bookmarks; sem ele, o sumário é procurado nas primeiras páginas")
     p.add_argument("--crop", help="Processa só as páginas INÍCIO-FIM (1-based)")
     p.add_argument("--expected-chapters", type=int, default=None,
                    help="Avisa se o nº de capítulos detectados for diferente de N")
+    p.add_argument("--output-dir", help="Pasta de saída (padrão: a pasta de cada PDF); com uma "
+                   "pasta de entrada, as subpastas são reproduzidas")
     p.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
     return p
 
@@ -65,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
             crop=parse_range(args.crop, "--crop") if args.crop else None,
             expected_chapters=args.expected_chapters,
         )
-        if opts.max_pages < 1:
+        if opts.max_pages is not None and opts.max_pages < 1:
             raise ValueError("--max-pages deve ser >= 1")
     except ValueError as exc:
         logger.error("%s", exc)
@@ -85,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     for pdf in pdfs:
         logger.info("Processando: %s", pdf.name)
         try:
-            ok = process_pdf(pdf, opts, converter)
+            ok = process_pdf(pdf, opts, converter, out_dir=output_dir_for(pdf, root, args.output_dir))
         except Exception as exc:
             logger.error("Exceção em %s: %s: %s", pdf.name, type(exc).__name__, exc)
             ok = False
